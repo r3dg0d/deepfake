@@ -52,37 +52,6 @@ def test_camera_disconnect_unblocks_consumer():
     assert worker.eof and worker.take(timeout=0.01) is None
 
 
-def test_existing_launcher_identity_and_backup(tmp_path):
-    from deepfake.desktop import install_desktop
-    from deepfake.paths import config_home, data_home
-
-    target = config_home().parent / "quickshell/deepfake"
-    target.mkdir(parents=True)
-    (target / "shell.qml").write_text("existing configuration")
-    executable = tmp_path / "deepfake with spaces"
-    executable.write_text("#!/bin/sh\nexit 0\n")
-    executable.chmod(0o755)
-    result = install_desktop(executable)
-    entry = data_home().parent / "applications/galaxy-deepfake.desktop"
-    assert entry.is_file() and '" app' in entry.read_text()
-    assert "Terminal=false" in entry.read_text()
-    from pathlib import Path
-
-    assert (Path(result["backup"]) / "quickshell/shell.qml").read_text() == "existing configuration"
-    assert (target / "ControlCenter.qml").is_file()
-
-
-def test_widget_cleanup_does_not_kill_launcher(monkeypatch):
-    import deepfake.widget as module
-
-    def unexpected(*args, **kwargs):
-        raise AssertionError("A persistent frontend must not be killed by session cleanup")
-
-    monkeypatch.setattr(module.subprocess, "run", unexpected)
-    module.cleanup_orphans()
-    module.WidgetHandle().stop()
-
-
 def test_live_recording_duration_when_inference_drops_frames():
     from deepfake.outputs.sinks import LiveRecordingSink
 

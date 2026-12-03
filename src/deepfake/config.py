@@ -10,7 +10,6 @@ from .paths import config_home, ensure_dirs
 
 DEFAULTS = {
     "frame_generation": "auto",  # auto | 2x | 3x | 4x | off
-    "quickshell": "auto",  # auto | on | off
     "gpu": "auto",
     "preset": "balanced",
     "encoder": "auto",
@@ -23,7 +22,6 @@ DEFAULTS = {
 @dataclass
 class DeepfakeConfig:
     frame_generation: str = "auto"
-    quickshell: str = "auto"
     gpu: str = "auto"
     preset: str = "balanced"
     encoder: str = "auto"

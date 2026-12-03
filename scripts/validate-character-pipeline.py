@@ -30,7 +30,7 @@ for factor in (None, 2):
     camera.bg[:] = 48
     path = folder / f"live-{label}.mp4"
     sink = create_sink(output_video=path, width=640, height=480, fps=fps, encoder="libx264", realtime_recording=True)
-    session = DeepfakeSession("webcam", source_face=bench_face_path(), widget=False, resolution=(640, 480))
+    session = DeepfakeSession("webcam", source_face=bench_face_path(), resolution=(640, 480))
     try:
         session.start()
         fg = FrameGenSettings(enabled=factor is not None, factor=factor)

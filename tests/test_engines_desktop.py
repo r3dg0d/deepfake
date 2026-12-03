@@ -1,4 +1,3 @@
-import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -7,7 +6,6 @@ import pytest
 from click.testing import CliRunner
 
 from deepfake.cli import _apply_config_defaults, _cfg_from_kwargs, main
-from deepfake.desktop import DEFAULT_PREFERENCES, build_session_command, request, validate_preferences
 from deepfake.engines import EngineUnavailable, create_engine
 from deepfake.engines.experimental.adapters import worker_command
 from deepfake.experimental_models import manifests, validate_manifest, verify
@@ -121,19 +119,6 @@ def test_worker_command_argv_paths_not_shell():
     assert "--low_vram" in command and "weights+kv" in command
 
 
-def test_desktop_validation_no_camera_without_consent():
-    assert request({"protocol_version": 1, "action": "snapshot"})["session"]["active"] is False
-    with pytest.raises(ValueError, match="consent"):
-        request({"protocol_version": 1, "action": "start"})
-    for values in ({"engine": "shell"}, {"width": -1}, {"fps": True}, {"unknown": "anything"}):
-        with pytest.raises(ValueError):
-            validate_preferences(values)
-    with pytest.raises(ValueError, match="protocol"):
-        request({"protocol_version": 0, "action": "snapshot"})
-    argv = build_session_command({**DEFAULT_PREFERENCES, "reference": "/face with space.png"})
-    assert "/face with space.png" in argv and "--no-widget" in argv
-
-
 def test_character_library_content_addressed(tmp_path):
     import cv2
 
@@ -194,9 +179,3 @@ def test_offline_order_and_source_timeline(tmp_path, monkeypatch):
     assert seen == list(range(7))
     assert rates == [(64, 64, 17)]
     assert result["source_frames"] == 7 and engine.closed
-
-
-def test_desktop_request_cli_json():
-    result = CliRunner().invoke(main, ["desktop", "request", '{"protocol_version":1,"action":"snapshot"}'])
-    assert result.exit_code == 0
-    assert json.loads(result.output)["ok"]

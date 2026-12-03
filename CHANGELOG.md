@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Removed
+- The Galaxy-themed Quickshell control center and its launcher: `deepfake app`,
+  the `deepfake desktop` bridge, `--widget/--no-widget`, the `quickshell` config
+  key (ignored if still present), the `galaxy-deepfake` desktop entry and icon,
+  and the Quickshell doctor checks. Deepfake is CLI-only; session state is still
+  published as JSON under `~/.local/state/deepfake/`.
+
 ### v0.4 development
 - Shared transformation-engine interface and AlphaFace adapter preserve the original inference implementation and CLI defaults.
 - Genuine LivePortrait head animation, pinned official weights, cached reference features and single-subject guards; measured on RTX 4090.

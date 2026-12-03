@@ -28,10 +28,6 @@
             rich
           ];
           nativeCheckInputs = with python.pkgs; [ pytestCheckHook ];
-          postInstall = ''
-            install -Dm644 overlays/deepfake-preview/desktop/galaxy-deepfake.desktop $out/share/applications/galaxy-deepfake.desktop
-            install -Dm644 overlays/deepfake-preview/desktop/galaxy-deepfake.svg $out/share/icons/hicolor/scalable/apps/galaxy-deepfake.svg
-          '';
           meta = with pkgs.lib; {
             description = "Linux real-time face-swap CLI (AlphaFace wrapper)";
             license = licenses.mit;

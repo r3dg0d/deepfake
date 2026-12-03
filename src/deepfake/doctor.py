@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from .devices import list_v4l2_devices, resolve_cuda
 from .models import list_models
 from .paths import models_dir, vendor_dir
-from .widget import find_qs, quickshell_available, widget_shell_dir
 
 
 @dataclass
@@ -50,12 +49,6 @@ def run_doctor() -> list[Check]:
     torch_ok = importlib.util.find_spec("torch") is not None
     checks.append(Check("FrameGen", rife_ok and torch_ok, "RIFE + torch" if rife_ok and torch_ok else "missing RIFE weights or torch"))
 
-    # Quickshell
-    qs_ok, qs_detail = quickshell_available()
-    checks.append(Check("Quickshell", qs_ok, qs_detail if qs_ok else qs_detail))
-    shell = widget_shell_dir()
-    checks.append(Check("Quickshell widget", shell is not None and (shell / "shell.qml").is_file(), str(shell) if shell else "shell.qml missing"))
-
     # IPC
     try:
         from .ipc import state_dir
@@ -88,8 +81,6 @@ def run_doctor() -> list[Check]:
         )
     )
 
-    # qs binary noted
-    _ = find_qs()
     return checks
 
 

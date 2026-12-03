@@ -1,8 +1,9 @@
-"""Local IPC for the Deepfake desktop widget (JSON state + control files).
+"""Local IPC for Deepfake sessions (JSON state + control files).
 
 No network server. The runtime publishes structured session state under
-``~/.local/state/deepfake/``; the Quickshell widget reads it. Controls from
-the widget land in ``control.json`` and are drained by the session.
+``~/.local/state/deepfake/`` for scripts and status tools to read. Control
+commands (for example ``stop``) land in ``control.json`` and are drained by
+the session.
 """
 
 from __future__ import annotations
@@ -64,7 +65,7 @@ def read_json(path: Path) -> dict[str, Any]:
 
 
 class SessionBus:
-    """Publishes live session state and drains widget control commands."""
+    """Publishes live session state and drains control commands."""
 
     def __init__(self, session_id: str) -> None:
         self._lock = (state_dir() / "session.lock").open("a")

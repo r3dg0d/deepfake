@@ -56,6 +56,5 @@ PersonaLive's offline adapter is blocked by an unavailable required official
 base checkpoint; installation gives that reason. PixReenact, DirectSwap and
 hybrid mode are not registered as working backends. No remote processing exists.
 
-GUI: `deepfake app` opens Quickshell. Select/import a character, choose an engine,
-save settings and press Start. Recording can start a new camera session or render
-an input video to a new filename. See [Quickshell instructions](quickshell-app.md).
+Use the `webcam`, `virtualcam` and `video` commands with `--engine experimental`
+as shown above; recording renders to a new filename.

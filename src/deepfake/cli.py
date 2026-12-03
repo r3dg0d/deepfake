@@ -72,7 +72,6 @@ def _common_io_options(fn):
         click.option("--watermark/--no-watermark", default=None),
         click.option("--consent-ack", is_flag=True, hidden=True),
         click.option("--preview/--no-preview", default=None, help="OpenCV/file preview frames (default: on)."),
-        click.option("--widget/--no-widget", default=None, help="Desktop Quickshell widget (default: auto/on)."),
         click.option("-o", "--output", "output_video", type=click.Path(path_type=Path), default=None),
         click.option("--ffmpeg-out", multiple=True, help="Extra ffmpeg argv after raw input (repeatable)"),
         click.option("--gstreamer", default=None, help="GStreamer pipeline after videoconvert (optional)"),
@@ -280,12 +279,8 @@ def _make_sink(kwargs: dict, cfg, fps: float | None = None, size: tuple[int, int
     )
 
 
-def _widget_flag(kwargs: dict) -> bool | None:
-    return kwargs.get("widget")
-
-
 def _run_live(kwargs: dict, source: Path, cfg, *, mode: str) -> None:
-    """Webcam / virtualcam: session + FrameGen auto + Quickshell."""
+    """Webcam / virtualcam: session + FrameGen auto."""
 
     session = DeepfakeSession(
         mode,
@@ -293,7 +288,6 @@ def _run_live(kwargs: dict, source: Path, cfg, *, mode: str) -> None:
         input_device=str(kwargs.get("input_device") or ""),
         output_device=kwargs.get("output_device"),
         resolution=(cfg.preset.width, cfg.preset.height),
-        widget=_widget_flag(kwargs),
     )
     session.start()
     try:
@@ -410,7 +404,7 @@ def main(ctx: click.Context) -> None:
       deepfake virtualcam -f person.png
       deepfake video -i input.mp4 -f person.png -o output.mp4
 
-    Frame generation and the desktop widget start automatically.
+    Frame generation starts automatically.
     """
     ctx.ensure_object(dict)
     ensure_dirs()
@@ -420,7 +414,7 @@ def main(ctx: click.Context) -> None:
 @main.command("webcam")
 @_common_io_options
 def webcam_cmd(**kwargs):
-    """Live webcam face swap (FrameGen + Quickshell on by default)."""
+    """Live webcam face swap (FrameGen on by default)."""
     kwargs = _apply_config_defaults(kwargs)
     require_consent(ack=kwargs.get("consent_ack", False), watermark=kwargs.get("watermark", True))
     source = _source_from_kwargs(kwargs)
@@ -477,7 +471,6 @@ def video_cmd(input_video: Path | None, input_opt: Path | None, **kwargs):
         "video",
         source_face=source,
         resolution=(w, h),
-        widget=_widget_flag(kwargs),
     )
     session.bus.update(input_video=str(path), output_video=str(kwargs.get("output_video") or ""))
     session.start()
@@ -600,7 +593,7 @@ def devices_cmd(as_json: bool):
 
 @main.command("doctor")
 def doctor_cmd():
-    """Diagnose AlphaFace, CUDA, FrameGen, Quickshell, IPC, FFmpeg, v4l2loopback."""
+    """Diagnose AlphaFace, CUDA, FrameGen, IPC, FFmpeg, v4l2loopback."""
     checks = run_doctor()
     click.echo(render_doctor(checks))
     critical = {"AlphaFace", "CUDA"}
@@ -855,29 +848,6 @@ def experimental_configure(backend, checkout, python_path):
     click.echo(f"Configured {backend}; run experimental doctor and models verify {backend} before rendering.")
 
 
-@main.command("app")
-def app_cmd():
-    """Open the Quickshell control center without activating a camera."""
-    import subprocess
-
-    from .widget import find_qs, widget_shell_dir
-
-    qs, shell = find_qs(), widget_shell_dir()
-    if not qs or shell is None:
-        raise click.ClickException("Install Quickshell and the packaged deepfake/quickshell assets")
-    env = dict(os.environ)
-    # Quickshell actions must resolve the same installed package as this CLI.
-    env.setdefault("DEEPFAKE_CLI", os.environ.get("DEEPFAKE_EXECUTABLE", "deepfake"))
-    # An already-running widget is raised through IPC. Call `open`, not `show`: qs parses "show" as its own
-    # `ipc show` subcommand, prints the targets and exits 0 without calling anything (the launcher then did
-    # nothing). qs exits 0 when an instance took the call, non-zero when none is running.
-    shown = subprocess.run([qs, "ipc", "-p", str(shell), "call", "deepfake", "open"],
-                           env=env, capture_output=True, text=True, check=False)
-    if shown.returncode == 0 and "target deepfake" not in shown.stdout:
-        return
-    subprocess.run([qs, "-n", "-d", "-p", str(shell)], env=env, check=True)
-
-
 def _run_experimental_video(path, reference, cfg, kwargs):
     import tempfile
     import time
@@ -893,7 +863,7 @@ def _run_experimental_video(path, reference, cfg, kwargs):
         raise click.ClickException("Choose head + personalive or fullbody + editalive. Hybrid is not implemented.")
     if kwargs.get("max_frames") or kwargs.get("output_fps") or kwargs.get("frame_gen") not in {None, "auto", "off"}:
         raise click.ClickException("Offline research adapters do not yet support frame limits or RIFE. Use --frame-gen off.")
-    session = DeepfakeSession("video", source_face=reference, widget=_widget_flag(kwargs))
+    session = DeepfakeSession("video", source_face=reference)
     session.start()
     session.bus.update(engine="experimental", backend=name, transformation_mode=cfg.mode)
     sink = cap = None
@@ -932,71 +902,6 @@ def _run_experimental_video(path, reference, cfg, kwargs):
                 sink.close()
         finally:
             session.close()
-
-
-@main.group("desktop")
-def desktop_group():
-    """Quickshell control center bridge (protocol v1)."""
-
-
-@desktop_group.command("request")
-@click.argument("message")
-def desktop_request(message):
-    from .desktop import request
-
-    try:
-        response = request(json.loads(message))
-        click.echo(json.dumps({"ok": True, **response}))
-    except (ValueError, KeyError, RuntimeError, OSError) as e:
-        click.echo(json.dumps({"ok": False, "error": str(e)}))
-
-
-@desktop_group.command("install")
-@click.option("--executable", required=True, type=click.Path(path_type=Path, exists=True))
-def desktop_install(executable):
-    """Update the existing launcher and Quickshell assets, with a backup."""
-    from .desktop import install_desktop
-
-    try:
-        click.echo(json.dumps(install_desktop(executable), indent=2))
-    except (ValueError, OSError) as e:
-        raise click.ClickException(str(e)) from e
-
-
-@desktop_group.command("model-job", hidden=True)
-@click.argument("action", type=click.Choice(["install_model", "verify_model", "remove_model", "reinstall_model"]))
-@click.argument("model")
-def desktop_model_job(action, model):
-    from .experimental_models import install, manifests
-    from .ipc import state_dir, write_json_atomic
-    from .models import remove_model, verify_model
-
-    path = state_dir() / "model-job.json"
-    status = {"state": "running", "action": action, "model": model, "pid": os.getpid()}
-    write_json_atomic(path, status)
-
-    def progress(filename, done, total):
-        status.update(file=filename, bytes=done, total_bytes=total)
-        write_json_atomic(path, status)
-
-    try:
-        if action == "install_model":
-            result = install(model, yes=True, progress=progress) if model in manifests() else install_model(model, yes=True, progress=progress)
-        elif action == "reinstall_model":
-            result = install_model(model, yes=True, force=True, progress=progress)
-        elif action == "verify_model":
-            status.update(file="re-hashing and loading on the GPU")
-            write_json_atomic(path, status)
-            result = verify_model(model, load=model in CATALOG)
-            if not result["ok"]:
-                bad = [f["path"] + ": " + str(f.get("reason")) for f in result.get("files", []) if not f.get("ok")]
-                raise RuntimeError("; ".join(bad) or (result.get("load_check") or {}).get("error") or "verification failed")
-        else:
-            result = remove_model(model, yes=True)
-        status.update(state="complete", result=result)
-    except Exception as e:
-        status.update(state="error", error=str(e))
-    write_json_atomic(path, status)
 
 
 if __name__ == "__main__":

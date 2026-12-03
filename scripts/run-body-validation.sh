@@ -20,5 +20,5 @@ DEEPFAKE_CONSENT_ACK=1 python -m deepfake video \
   -i /tmp/deepfake-integration-artifacts/body-input.mp4 \
   -o /tmp/deepfake-integration-artifacts/body-output.mp4 \
   --engine experimental --mode fullbody --model-backend editalive \
-  --reference docs/demos/fullbody-reference.png --frame-gen off --no-widget --no-preview \
+  --reference docs/demos/fullbody-reference.png --frame-gen off --no-preview \
   --encoder libx264 --prompt 'Transform the person into the reference character with short auburn hair wearing a teal technical flight jumpsuit with silver panels. Preserve the full body pose and studio background.'

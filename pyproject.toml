@@ -45,8 +45,6 @@ packages = ["src/deepfake"]
 include = ["src/deepfake", "tests", "docs", "overlays", "scripts", "flake.nix", "flake.lock", "pyproject.toml", "README.md", "LICENSE", "NOTICE", "CHANGELOG.md", "STATUS.md"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"overlays/deepfake-preview/quickshell" = "deepfake/quickshell"
-"overlays/deepfake-preview/desktop/galaxy-deepfake.svg" = "deepfake/assets/galaxy-deepfake.svg"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

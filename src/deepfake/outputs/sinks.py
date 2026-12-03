@@ -25,7 +25,7 @@ class NullSink:
 
 
 class PreviewSink:
-    """Wayland-friendly preview: JPEG + stats JSON for Quickshell overlay."""
+    """Wayland-friendly preview: JPEG + stats JSON for external viewers."""
 
     def __init__(self, title: str = "deepfake", *, filename: str = "preview.png", publish_stats: bool = True) -> None:
         import os

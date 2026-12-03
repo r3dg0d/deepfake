@@ -1,12 +1,11 @@
-"""Shared DeepfakeSession — FrameGen, metrics IPC, and Quickshell lifecycle.
+"""Shared DeepfakeSession — FrameGen policy and metrics IPC.
 
-Processing modes (webcam / virtualcam / video) build on this so FrameGen and
-the desktop widget start automatically without per-command special flags.
+Processing modes (webcam / virtualcam / video) build on this so FrameGen
+starts automatically without per-command special flags.
 """
 
 from __future__ import annotations
 
-import os
 import time
 import uuid
 from collections.abc import Callable
@@ -20,7 +19,6 @@ from .framegen.settings import PRESET_FRAME_GEN, FrameGenSettings, factor_for, p
 from .ipc import SessionBus
 from .paths import config_home
 from .presets import framegen_preset_name
-from .widget import WidgetHandle, cleanup_orphans, quickshell_available
 
 
 def _framegen_cache_path() -> Path:
@@ -135,7 +133,7 @@ def try_init_framegen(fg: FrameGenSettings, width: int, height: int) -> tuple[Fr
 
 
 class DeepfakeSession:
-    """Owns config, IPC, Quickshell, and FrameGen policy for one processing run."""
+    """Owns config, IPC and FrameGen policy for one processing run."""
 
     def __init__(
         self,
@@ -145,7 +143,6 @@ class DeepfakeSession:
         input_device: str | None = None,
         output_device: str | None = None,
         resolution: tuple[int, int] | None = None,
-        widget: bool | None = None,
         user_config: DeepfakeConfig | None = None,
     ) -> None:
         self.mode = mode
@@ -156,27 +153,12 @@ class DeepfakeSession:
         self.config = user_config or ensure_default_config()
         self.session_id = uuid.uuid4().hex[:12]
         self.bus = SessionBus(self.session_id)
-        self.widget = WidgetHandle()
         self.frame_gen = FrameGenSettings(enabled=False)
         self.frame_gen_warning: str | None = None
         self._t0 = time.monotonic()
-        self._want_widget = widget
         self._stop_requested = False
 
-    def should_start_widget(self) -> bool:
-        if self._want_widget is False:
-            return False
-        if self._want_widget is True:
-            return True
-        qs = (self.config.quickshell or "auto").lower()
-        if qs in ("off", "false", "0", "no"):
-            return False
-        if os.environ.get("DEEPFAKE_QS_PREVIEW", "1").strip() in ("0", "false", "no"):
-            return False
-        return True
-
     def start(self) -> None:
-        cleanup_orphans(current_session=self.session_id)
         face_name = self.source_face.name if self.source_face else None
         w, h = self.resolution or (0, 0)
         self.bus.update(
@@ -192,19 +174,6 @@ class DeepfakeSession:
             framegen_enabled=False,
             uptime_s=0.0,
         )
-        if self.should_start_widget():
-            ok, detail = quickshell_available()
-            if ok:
-                if self.widget.start():
-                    self.bus.update(widget="running", widget_message=self.widget.message)
-                else:
-                    print(f"⚠ Quickshell unavailable\n{self.widget.message}\nContinuing without desktop widget.", flush=True)
-                    self.bus.update(widget="failed", widget_message=self.widget.message)
-            else:
-                print(f"⚠ Quickshell unavailable\n{detail}\nContinuing without desktop widget.", flush=True)
-                self.bus.update(widget="unavailable", widget_message=detail)
-        else:
-            self.bus.update(widget="disabled")
 
     def apply_frame_gen(self, fg: FrameGenSettings, *, warning: str | None = None) -> None:
         self.frame_gen = fg
@@ -226,7 +195,7 @@ class DeepfakeSession:
         self.bus.update(state="running" if self.mode != "video" else "processing")
 
     def publish_stats(self, snap: dict[str, Any]) -> None:
-        """Map realtime snapshot keys into the widget schema."""
+        """Map realtime snapshot keys into the session state schema."""
         for cmd in self.bus.drain_controls():
             self._handle_control(cmd)
         gen = snap.get("generated_frames")
@@ -284,8 +253,5 @@ class DeepfakeSession:
             self.bus.update(pending_frame_gen=str(cmd.get("value") or "auto"))
 
     def close(self) -> None:
-        try:
-            self.widget.stop()
-        finally:
-            failed = self.bus.snapshot().get("state") == "error"
-            self.bus.close(state="error" if failed else "stopped")
+        failed = self.bus.snapshot().get("state") == "error"
+        self.bus.close(state="error" if failed else "stopped")

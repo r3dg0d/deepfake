@@ -8,12 +8,9 @@ Upstream AlphaFace is a **still/batch** research demo. This project adds a real 
 
 AlphaFace remains the default. The experimental engine adds **genuine LivePortrait
 neural head animation**, reusing capture, RIFE, recording, virtual-camera sinks,
-consent and disclosure. A full **Quickshell control center** provides previews,
-engine/reference selection, private character storage, model operations, recording,
-offline rendering, performance history and persistent themes/preferences.
+consent and disclosure. Everything is driven from the CLI.
 
 ```bash
-deepfake app
 deepfake models list --experimental
 deepfake models install liveportrait --yes
 # Configure the pinned source and host optional dependencies first; see the guide.
@@ -28,7 +25,6 @@ required official base checkpoint. Hybrid, DirectSwap and PixReenact are not
 advertised as working engines.
 
 - [Experimental setup and exact examples](docs/experimental-mode.md)
-- [Desktop controls and launcher](docs/quickshell-app.md)
 - [Model manifests, licenses and environments](docs/experimental-models.md)
 - [Research audit through October 20, 2026](docs/research/experimental-engine-2026.md)
 - [Measured RTX 4090 results and limitations](docs/benchmarks/experimental-rtx4090.md)
@@ -67,24 +63,22 @@ deepfake models install inswapper --yes
 ## Usage
 
 ```bash
-deepfake webcam                         # FrameGen + Quickshell start automatically
+deepfake webcam                         # FrameGen starts automatically
 deepfake webcam -f person.png           # first run / change face (remembered)
 deepfake virtualcam                     # virtual camera for OBS / browsers / calls
 deepfake virtualcam -f person.png
 deepfake video -i input.mp4 -f person.png -o output.mp4
 deepfake video -i input.mp4 -f person.png   # writes input-deepfake.mp4 (never overwrites)
 deepfake devices
-deepfake doctor                         # AlphaFace / CUDA / FrameGen / Quickshell / IPC
+deepfake doctor                         # AlphaFace / CUDA / FrameGen / IPC
 deepfake benchmark                      # AlphaFace + FrameGen pipeline on this GPU
 deepfake config show
 ```
 
-**Defaults:** AI frame generation is **on** (`auto`), and the galaxy Quickshell widget
-starts with every processing mode. Escape hatches for debugging:
+**Defaults:** AI frame generation is **on** (`auto`). Escape hatches for debugging:
 
 ```bash
 deepfake webcam --frame-gen off
-deepfake webcam --no-widget
 deepfake webcam --frame-gen 3x --output-fps 120
 ```
 
@@ -93,7 +87,6 @@ Preferences live in `~/.config/deepfake/config.toml` (created on first run):
 
 ```toml
 frame_generation = "auto"
-quickshell = "auto"
 gpu = "auto"
 preset = "balanced"
 encoder = "auto"
@@ -104,7 +97,7 @@ preview = true
 
 Doubles or triples the presented frame rate by **interpolating** between swapped
 frames with RIFE instead of duplicating frames. Generated frames are real
-in-betweens; held/late frames are reported separately in metrics and the widget.
+in-betweens; held/late frames are reported separately in metrics.
 
 ```bash
 deepfake models install rife --yes                   # ~74 MB, MIT, SHA-256 pinned
@@ -124,10 +117,9 @@ deepfake video -i in.mp4 -f person.png -o out60.mp4
 | `--frame-gen-backend rife` | backend (pluggable) |
 | `--frame-gen-model 4.25\|4.25.lite\|4.26` | RIFE variant (from `--preset`) |
 | `--preset latency\|balanced\|quality` | latency budget + RIFE + swap precision |
-| `--widget / --no-widget` | desktop status widget (default auto/on) |
 
 If FrameGen fails to initialize, Deepfake **falls back** to native AlphaFace
-output, warns in the CLI and widget, and keeps running.
+output, warns in the CLI, and keeps running.
 
 Historical project measurements on an RTX 4090 (30 fps camera, 2026-09-22;
 not revalidated as these exact configurations in the development snapshot):

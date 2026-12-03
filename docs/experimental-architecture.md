@@ -22,14 +22,10 @@ stay in the temporary render directory and are deleted at the end.
 `DeepfakeSession` remains the session owner. SessionBus holds a nonblocking
 filesystem lock before publishing state; a second CLI or GUI launch fails
 before opening capture. IPC v1 adds session-scoped controls and private atomic
-files while accepting existing legacy stop controls. Quickshell survives session
-changes. No JSON message contains image bytes: bounded-size original and
+files while accepting existing legacy stop controls. No JSON message contains image bytes: bounded-size original and
 processed preview PNGs are updated atomically, at most 20 Hz.
 
-`desktop.py` validates structured requests, persists GUI preferences separately
-from the existing TOML settings, invokes the same CLI using argv arrays and
-provides character/model operations through the existing model manager. All
-storage is local by default; no listener, remote worker or telemetry is added.
+All storage is local by default; no listener, remote worker or telemetry is added.
 
 The design does not yet implement separate preprocessing/compositing workers,
 stable multi-person IDs, hardware adaptive quality, optical-flow stabilization,

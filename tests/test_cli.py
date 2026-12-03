@@ -26,12 +26,12 @@ def test_subcommand_helps():
         r = runner.invoke(main, list(args))
         assert r.exit_code == 0, (args, r.output, r.exception)
     r = runner.invoke(main, ["doctor"])
-    assert "AlphaFace" in r.output and "FrameGen" in r.output and "Quickshell" in r.output
+    assert "AlphaFace" in r.output and "FrameGen" in r.output and "Quickshell" not in r.output
 
 
 def test_webcam_requires_consent_and_source():
     runner = CliRunner()
-    r = runner.invoke(main, ["webcam", "--no-widget"])
+    r = runner.invoke(main, ["webcam"])
     assert r.exit_code != 0
 
 
@@ -73,7 +73,7 @@ def test_virtualcam_without_loopback_explains(monkeypatch):
     from deepfake import devices
 
     monkeypatch.setattr(devices, "find_loopback_device", lambda *a, **k: None)
-    r = CliRunner().invoke(main, ["virtualcam", "--no-widget", "--no-frame-gen"])
+    r = CliRunner().invoke(main, ["virtualcam", "--no-frame-gen"])
     assert r.exit_code != 0 and "v4l2loopback" in r.output
 
 
