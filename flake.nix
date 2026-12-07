@@ -28,6 +28,11 @@
             rich
           ];
           nativeCheckInputs = with python.pkgs; [ pytestCheckHook ];
+          postInstall = ''
+            widgetDir="$out/share/deepfake/widgets/deepfake-export-integrity"
+            mkdir -p "$widgetDir"
+            cp -R overlays/inir/widget/. "$widgetDir/"
+          '';
           meta = with pkgs.lib; {
             description = "Linux real-time face-swap CLI (AlphaFace wrapper)";
             license = licenses.mit;

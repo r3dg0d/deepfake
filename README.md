@@ -68,7 +68,7 @@ deepfake webcam -f person.png           # first run / change face (remembered)
 deepfake virtualcam                     # virtual camera for OBS / browsers / calls
 deepfake virtualcam -f person.png
 deepfake video -i input.mp4 -f person.png -o output.mp4
-deepfake video -i input.mp4 -f person.png   # writes input-deepfake.mp4 (never overwrites)
+deepfake video -i input.mp4 -f person.png   # writes input-deepfake.mp4 without replacing the input
 deepfake devices
 deepfake doctor                         # AlphaFace / CUDA / FrameGen / IPC
 deepfake benchmark                      # AlphaFace + FrameGen pipeline on this GPU
@@ -92,6 +92,129 @@ preset = "balanced"
 encoder = "auto"
 preview = true
 ```
+
+### Atomic, no-overwrite offline exports
+
+```bash
+deepfake video -i input.mp4 -f avatar.png -o export.mp4 --atomic-export
+```
+
+Use this option for an ordinary offline MP4 with disclosure enabled.
+It stages the output privately beside the destination and publishes the completed
+file after the encoder closes successfully. It refuses any existing destination,
+including a file that appears while encoding is in progress. The destination
+directory must already exist and its filesystem must support hard links. The
+option does not support preview, custom sinks or experimental adapters. A killed
+process can leave a private temporary directory; the final filename is never an
+in-progress file. Without this option, an output can be overwritten.
+
+### Optional local integrity record
+
+```bash
+deepfake video -i input.mp4 -f avatar.png -o export.mp4 --atomic-export --provenance
+deepfake verify-export export.mp4
+# Optional: require a SHA-256 you saved separately before exchanging the file.
+deepfake verify-export export.mp4 --expect-sha256 "$previously_saved_sha256"
+```
+
+The opt-in `export.mp4.provenance.json` records the SHA-256, byte count and that
+the synthetic-media watermark was enabled during export. It does not include
+input paths, identities, prompts, or device information. Verification matches
+the current MP4 bytes against the record. It does not inspect the watermark,
+establish consent or origin, or provide a signature. Without a separately saved
+checksum it cannot detect coordinated replacement of both files. Provide
+`--expect-sha256` from a trusted earlier copy or independent record to require
+both the MP4 and sidecar to match that value. Do not obtain the expected
+checksum from the same untrusted sidecar you are verifying.
+
+The MP4 and JSON are published separately and neither is overwritten. If the
+sidecar cannot be published after the export succeeds, the complete MP4 is kept
+and the CLI reports an error rather than claiming a matching pair.
+
+### Publish a video and receipt together
+
+On Linux, choose a new directory under an existing parent:
+
+```bash
+deepfake video -i input.mp4 -f avatar.png --atomic-bundle ./disclosed-export
+deepfake verify-export ./disclosed-export/video.mp4
+```
+
+This option replaces `-o`, `--atomic-export`, and `--provenance`. It requires the
+watermark and the ordinary offline encoder with no preview or custom sinks.
+The watermark can use two lines on narrow frames. If a frame cannot fit
+the synthetic-media label, export fails before publishing the bundle.
+The private bundle appears in a single no-replace directory rename after the
+MP4 structure is checked and the unsigned receipt is staged. It contains only
+`video.mp4` and `video.mp4.provenance.json`. Existing paths, including empty
+directories or dangling symlinks, are never replaced. Unsupported Linux
+filesystems fail without publishing the bundle. A stop before publication
+or an ordinary error removes staging; a hard kill can leave private
+temporary data. Atomic visibility is not a power-loss durability guarantee.
+The receipt is still only a local unsigned checksum and disclosure setting.
+
+To verify a received or moved bundle, supply the SHA-256 you saved or
+received separately from the pair (for example, from the original export
+summary over a trusted channel):
+
+```bash
+deepfake verify-bundle ./disclosed-export --expect-sha256 "$trusted_sha256"
+```
+
+This checks exact names, a regular nonlinked MP4 up to 4 GiB, its ordinary
+MP4 structure, the unsigned receipt and the independent byte digest.
+It does not initialize Deepfake state, decode pixels, or trust a checksum
+copied from the same untrusted receipt. It does not verify authorship,
+consent, disclosure or authenticity.
+
+### Optional detached bundle signature
+
+On Linux with a trusted local OpenSSL 3 executable on PATH, an owner-only
+unencrypted Ed25519 private key can explicitly sign a verified bundle.
+Keep the signature outside the canonical two-entry directory:
+
+```bash
+deepfake sign-bundle ./disclosed-export --expect-sha256 "$trusted_sha256"   --private-key ./signing-private.pem -o ./disclosed-export.sig
+deepfake verify-bundle-signature ./disclosed-export --expect-sha256 "$trusted_sha256"   --public-key ./trusted-public.pem --signature ./disclosed-export.sig
+```
+
+The 64-byte detached signature binds the exact video/checksum and receipt
+bytes, with a Deepfake bundle format identifier. No signature or key is
+created by default, keys are never copied into exports, and an existing
+signature path is not replaced. Obtain the public key through a channel
+you already trust. A valid signature establishes key control and byte
+integrity only, not signer identity, consent, origin, or whether a
+disclosure claim is true. Unsigned verification remains available.
+
+### Check multiple exports
+
+```bash
+deepfake verify-exports first.mp4 second.mp4 third.mp4
+```
+
+Pass up to 16 explicit local files. The JSON report gives one status per
+argument in order, without repeating paths or sidecar contents. It checks
+all listed files even if one is missing or fails verification. Exit status
+is 0 when all match, 1 when any fails, and 2 for invalid command usage.
+No files are changed. A match means the bytes agree with the corresponding
+unsigned record, not that the video's origin, disclosure or consent is verified.
+
+### Inspect local export headers
+
+```bash
+deepfake inspect-export export.mp4
+deepfake inspect-export export.mp4 --expect-width 1920 --expect-height 1080 --expect-fps 30000/1001
+```
+
+The read-only JSON report shows the H.264 stream dimensions, declared frame
+rate and duration, and number of audio streams. Optional expectations make
+the command exit 1 on a mismatch. It accepts regular local MP4-family files
+up to 4 GiB with one H.264 video stream and at most one audio stream. It needs
+a modern FFprobe build with seekable `fd:` input; it does not fall back to URL
+or filesystem protocols inside the demuxer.
+
+This is a header check, not a full decode, a frame count, a content review,
+or verification of a watermark, signature, identity or origin.
 
 ### AI frame generation (automatic)
 

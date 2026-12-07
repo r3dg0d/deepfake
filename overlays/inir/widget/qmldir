@@ -1,0 +1,4 @@
+singleton IntegrityState 1.0 IntegrityState.qml
+IntegrityCard 1.0 IntegrityCard.qml
+IntegrityService 1.0 IntegrityService.qml
+IntegrityWindow 1.0 IntegrityWindow.qml

@@ -41,7 +41,11 @@ def is_acknowledged() -> bool:
         data = json.loads(_ack_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    return int(data.get("version", 0)) >= NOTICE_VERSION
+    if not isinstance(data, dict):
+        return False
+    version = data.get("version")
+    # Do not coerce strings, floats, or booleans into a valid acknowledgement.
+    return type(version) is int and version >= NOTICE_VERSION
 
 
 def record_acknowledgement() -> None:

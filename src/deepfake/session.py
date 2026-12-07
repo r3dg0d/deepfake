@@ -158,12 +158,14 @@ class DeepfakeSession:
         self._t0 = time.monotonic()
         self._stop_requested = False
 
-    def start(self) -> None:
+    def start(self, *, consent_notice_acknowledged: bool | None = None, watermark_enabled: bool | None = None) -> None:
         face_name = self.source_face.name if self.source_face else None
         w, h = self.resolution or (0, 0)
         self.bus.update(
             mode=self.mode,
             state="starting",
+            consent_notice_acknowledged=consent_notice_acknowledged,
+            watermark_enabled=watermark_enabled,
             source_face=face_name,
             source_face_path=str(self.source_face) if self.source_face else None,
             input_device=self.input_device,
@@ -201,7 +203,7 @@ class DeepfakeSession:
         gen = snap.get("generated_frames")
         factor = self.frame_gen.factor if self.frame_gen.enabled else None
         payload = {
-            "state": "running" if self.mode != "video" else "processing",
+            "state": "stopping" if self._stop_requested else ("running" if self.mode != "video" else "processing"),
             "source_fps": snap.get("input_fps"),
             "alphaface_fps": snap.get("swap_fps"),
             "native_inference_fps": snap.get("swap_fps"),

@@ -67,6 +67,7 @@ class LiveStats:
     direct_latency_ms: deque = field(default_factory=lambda: deque(maxlen=240))
     source_dropped: int = 0
     swap_queue_dropped: int = 0
+    native_frames: int = 0
     shed_level: int = 0
     gpu_util: float | None = None
     vram_used_mb: float | None = None
@@ -97,6 +98,7 @@ class LiveStats:
         if pacer is None:
             snap["queue_depth"] = 0
             snap["generated_frames"] = 0
+            snap["keyframes"] = self.native_frames
             snap["total_latency_ms"] = _r(self._p50(self.direct_latency_ms))
         else:
             st = pacer.stats
@@ -475,6 +477,7 @@ def _run_realtime(
                 sink.write(apply_watermark(out, enabled=cfg.watermark))
                 stats.presented.tick()
                 stats.fresh.tick()
+                stats.native_frames += 1
                 stats.direct_latency_ms.append((time.monotonic() - t_cap) * 1000)
             swapped += 1
             now = time.monotonic()
@@ -552,6 +555,11 @@ def _run_offline(input_video, source_image, sink_factory, cfg, fg, *, print_stat
     w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or cfg.preset.width
     h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or cfg.preset.height
     out_fps = fg.resolve_output_fps(src_fps) if fg and fg.enabled else src_fps
+    if stop_requested is not None and stop_requested():
+        raise InterruptedError("Video processing cancelled")
+    ok, frame = cap.read()
+    if not ok:
+        raise RuntimeError("No frames decoded from the input video")
     sink = sink_factory(w, h, out_fps)
     resources.callback(sink.close)
     counts = {"source_frames": 0, "keyframes": 0, "generated_frames": 0}
@@ -570,63 +578,59 @@ def _run_offline(input_video, source_image, sink_factory, cfg, fg, *, print_stat
     t_start = time.perf_counter()
     prev_t: float | None = None
     k = 0
-    try:
-        while True:
-            if stop_requested is not None and stop_requested():
-                raise InterruptedError("Video processing cancelled")
-            ok, frame = cap.read()
-            if not ok:
-                break
-            if original_preview is not None:
-                original_preview.write(frame)
-            t0 = time.perf_counter()
-            out, _ = pipe.swap_frame(frame)
-            swap_ms.append((time.perf_counter() - t0) * 1000)
-            counts["source_frames"] += 1
-            t = k / src_fps
-            k += 1
-            if timeline is None:
-                emit(out)
-                counts["keyframes"] += 1
-            elif prev_t is None:
-                backend.push(out)
-                timeline.start(t)
-                emit(out)
-                counts["keyframes"] += 1
-            else:
-                points = timeline.points_between(prev_t, t)
-                backend.push(out)
-                interp = [p for p in points if p.s is not None]
-                gen = []
-                if interp:
-                    t1 = time.perf_counter()
-                    gen = backend.interpolate([p.s for p in interp])
-                    gen_ms.append((time.perf_counter() - t1) * 1000 / len(interp))
-                gi = iter(gen)
-                for p in points:
-                    if p.s is None:
-                        emit(out)
-                        counts["keyframes"] += 1
-                    else:
-                        emit(next(gi))
-                        counts["generated_frames"] += 1
-            prev_t = t
-            if on_stats is not None:
-                elapsed_now = time.perf_counter() - t_start
-                on_stats({"input_fps": None, "swap_fps": counts["source_frames"] / max(elapsed_now, 1e-9),
-                          "output_fps": None, "source_frames": counts["source_frames"],
-                          "frames": counts["source_frames"], "generated_frames": counts["generated_frames"],
-                          "swap_latency_ms": swap_ms[-1], "width": w, "height": h,
-                          "latency_p95_ms": float(np.percentile(swap_ms[-240:], 95))})
-            if cfg.max_frames is not None and counts["source_frames"] >= cfg.max_frames:
-                break
-            if print_stats and counts["source_frames"] % 30 == 0:
-                print(
-                    f"{counts['source_frames']} src → {counts['keyframes'] + counts['generated_frames']} out frames",
-                    flush=True,
-                )
-    finally:
-        pass  # ExitStack owns every resource, including failures during startup.
+    while ok:
+        if stop_requested is not None and stop_requested():
+            raise InterruptedError("Video processing cancelled")
+        if original_preview is not None:
+            original_preview.write(frame)
+        t0 = time.perf_counter()
+        out, _ = pipe.swap_frame(frame)
+        swap_ms.append((time.perf_counter() - t0) * 1000)
+        counts["source_frames"] += 1
+        t = k / src_fps
+        k += 1
+        if timeline is None:
+            emit(out)
+            counts["keyframes"] += 1
+        elif prev_t is None:
+            backend.push(out)
+            timeline.start(t)
+            emit(out)
+            counts["keyframes"] += 1
+        else:
+            points = timeline.points_between(prev_t, t)
+            backend.push(out)
+            interp = [p for p in points if p.s is not None]
+            gen = []
+            if interp:
+                t1 = time.perf_counter()
+                gen = backend.interpolate([p.s for p in interp])
+                gen_ms.append((time.perf_counter() - t1) * 1000 / len(interp))
+            gi = iter(gen)
+            for p in points:
+                if p.s is None:
+                    emit(out)
+                    counts["keyframes"] += 1
+                else:
+                    emit(next(gi))
+                    counts["generated_frames"] += 1
+        prev_t = t
+        if on_stats is not None:
+            elapsed_now = time.perf_counter() - t_start
+            on_stats({"input_fps": None, "swap_fps": counts["source_frames"] / max(elapsed_now, 1e-9),
+                      "output_fps": None, "source_frames": counts["source_frames"],
+                      "frames": counts["source_frames"], "generated_frames": counts["generated_frames"],
+                      "keyframes": counts["keyframes"],
+                      "swap_latency_ms": swap_ms[-1], "width": w, "height": h,
+                      "latency_p95_ms": float(np.percentile(swap_ms[-240:], 95))})
+        if cfg.max_frames is not None and counts["source_frames"] >= cfg.max_frames:
+            break
+        if print_stats and counts["source_frames"] % 30 == 0:
+            print(
+                f"{counts['source_frames']} src → {counts['keyframes'] + counts['generated_frames']} out frames",
+                flush=True,
+            )
+        ok, frame = cap.read()
     elapsed = time.perf_counter() - t_start
     med = lambda xs: None if not xs else round(sorted(xs)[len(xs) // 2], 2)  # noqa: E731
     return {
