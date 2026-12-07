@@ -1,0 +1,13 @@
+{
+  "name": "Export integrity",
+  "description": "Check an authorized synthetic export with an unsigned record and separately saved SHA-256.",
+  "version": "1.0.0",
+  "icon": "verified",
+  "category": "tools",
+  "main": "IntegrityWidget.qml",
+  "service": "IntegrityService.qml",
+  "iris": { "main": "IntegrityCard.qml", "slots": ["island.desktop"] },
+  "ii": { "main": "IntegrityCard.qml", "slots": ["sidebar.left", "sidebar.right"] },
+  "waffle": { "main": "IntegrityCard.qml" },
+  "defaultSize": { "width": 270, "height": 56 }
+}

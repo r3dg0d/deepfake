@@ -20,12 +20,13 @@ STATE_DIR_NAME = "deepfake"
 PROTOCOL_VERSION = 1
 
 
-def state_dir() -> Path:
+def state_dir(*, create: bool = True) -> Path:
     base = os.environ.get("XDG_STATE_HOME")
     root = Path(base) if base else Path.home() / ".local" / "state"
     d = root / STATE_DIR_NAME
-    d.mkdir(parents=True, exist_ok=True)
-    d.chmod(0o700)
+    if create:
+        d.mkdir(parents=True, exist_ok=True)
+        d.chmod(0o700)
     return d
 
 
@@ -64,6 +65,19 @@ def read_json(path: Path) -> dict[str, Any]:
         return {}
 
 
+def process_instance(pid: int) -> str | None:
+    """Linux boot and process start identity; zombies cannot own a live session."""
+    try:
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        # comm may contain spaces or parentheses. Fields after its last ")" start at 3.
+        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+        if fields[0] in {"Z", "X", "x"}:
+            return None
+        return f"{boot}:{int(fields[19])}"
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 class SessionBus:
     """Publishes live session state and drains control commands."""
 
@@ -82,6 +96,7 @@ class SessionBus:
             "mode": None,
             "state": "init",
             "pid": os.getpid(),
+            "process_instance": process_instance(os.getpid()),
             "ts": time.time(),
         }
         write_json_atomic(session_path(), self._state)

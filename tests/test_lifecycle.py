@@ -70,3 +70,82 @@ def test_live_recording_duration_when_inference_drops_frames():
     assert seen == ["first", "first", "first", "first", "second"]
     assert sink.held_frames == 3
     assert len(seen) / 10 == pytest.approx(0.5)
+
+
+def test_ffmpeg_nonzero_exit_without_stderr_is_an_error(monkeypatch, tmp_path):
+    import io
+
+    from deepfake.outputs import sinks
+
+    stdin = io.BytesIO()
+    files = []
+
+    class FailedEncoder:
+        def __init__(self, args, *, stdin, stderr):
+            files.append(stderr)
+            self.stdin = stream
+
+        def wait(self, timeout):
+            return 23
+
+    stream = stdin
+    monkeypatch.setattr(sinks.shutil, "which", lambda _: "/ffmpeg")
+    monkeypatch.setattr(sinks.subprocess, "Popen", FailedEncoder)
+    sink = sinks.FFmpegVideoSink(tmp_path / "out.mp4", 10, (64, 64), encoder="cpu")
+    with pytest.raises(RuntimeError, match="exited 23"):
+        sink.close()
+    sink.close()
+    assert stream.closed and files[0].closed
+
+
+def test_ffmpeg_timeout_kills_and_reaps_encoder(monkeypatch, tmp_path):
+    import io
+
+    from deepfake.outputs import sinks
+
+    events = []
+
+    class HungEncoder:
+        def __init__(self, args, **kwargs):
+            self.stdin = io.BytesIO()
+
+        def wait(self, timeout):
+            events.append(timeout)
+            if timeout == 60:
+                raise sinks.subprocess.TimeoutExpired("ffmpeg", timeout)
+            return -9
+
+        def kill(self):
+            events.append("kill")
+
+    monkeypatch.setattr(sinks.shutil, "which", lambda _: "/ffmpeg")
+    monkeypatch.setattr(sinks.subprocess, "Popen", HungEncoder)
+    sink = sinks.FFmpegVideoSink(tmp_path / "out.mp4", 10, (64, 64), encoder="cpu")
+    with pytest.raises(RuntimeError, match="did not finish"):
+        sink.close()
+    assert events == [60, "kill", 5]
+
+
+def test_real_ffmpeg_finalizes_disclosed_synthetic_clip(tmp_path):
+    import shutil
+    import subprocess
+
+    from deepfake.outputs.sinks import FFmpegVideoSink
+    from deepfake.watermark import apply_watermark
+
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("FFmpeg tools unavailable")
+    path = tmp_path / "synthetic.mp4"
+    sink = FFmpegVideoSink(path, 8, (400, 96), encoder="cpu")
+    blank = np.full((96, 400, 3), 70, dtype=np.uint8)
+    disclosed = apply_watermark(blank)
+    assert np.count_nonzero(disclosed != blank) > 500
+    for _ in range(8):
+        sink.write(disclosed)
+    sink.close()
+    sink.close()
+    frame_count = subprocess.check_output([
+        "ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
+        "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(path),
+    ], text=True, timeout=10)
+    assert frame_count.strip() == "8"

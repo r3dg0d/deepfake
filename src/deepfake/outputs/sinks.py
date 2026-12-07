@@ -325,8 +325,7 @@ class FFmpegVideoSink:
         audio_from: Path | str | None = None,
         encoder: str = "auto",
     ) -> None:
-        import shutil
-        import subprocess
+        import tempfile
 
         if not shutil.which("ffmpeg"):
             raise RuntimeError("ffmpeg not found on PATH")
@@ -360,8 +359,21 @@ class FFmpegVideoSink:
         elif "nvenc" in vcodec:
             cmd += ["-preset", "p4", "-rc", "vbr", "-cq", "19"]
         cmd.append(str(path))
-        self._proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        # Stderr is seekable so a noisy encoder cannot deadlock a writer by
+        # filling an undrained pipe. Keep only a bounded tail in exceptions.
+        self._stderr = tempfile.TemporaryFile(mode="w+b")
+        try:
+            self._proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=self._stderr)
+        except BaseException:
+            self._stderr.close()
+            raise
         self._path = path
+        self._closed = False
+
+    def _error_tail(self) -> str:
+        self._stderr.seek(0, 2)
+        self._stderr.seek(max(0, self._stderr.tell() - 4096))
+        return self._stderr.read(4096).decode("utf-8", "replace").strip()
 
     @staticmethod
     def _pick_encoder(encoder: str) -> str:
@@ -382,7 +394,7 @@ class FFmpegVideoSink:
         return "libx264"
 
     def write(self, frame_bgr: np.ndarray) -> None:
-        if self._proc.stdin is None:
+        if self._closed or self._proc.stdin is None:
             raise RuntimeError("ffmpeg stdin closed")
         h, w = frame_bgr.shape[:2]
         if (w, h) != self._wh:
@@ -392,28 +404,33 @@ class FFmpegVideoSink:
         try:
             self._proc.stdin.write(frame_bgr.tobytes())
         except BrokenPipeError as e:
-            err = (self._proc.stderr.read() if self._proc.stderr else b"").decode("utf-8", "replace")
-            raise RuntimeError(f"ffmpeg encode failed for {self._path}: {err.strip()}") from e
+            err = self._error_tail()
+            raise RuntimeError(f"ffmpeg encode failed for {self._path}: {err or 'pipe closed'}") from e
 
     def close(self) -> None:
-        if self._proc.stdin:
-            try:
-                self._proc.stdin.close()
-            except OSError:
-                pass
+        if self._closed:
+            return
+        self._closed = True
+        stdin_error = None
         try:
-            self._proc.wait(timeout=60)
-        except Exception:
-            self._proc.kill()
-        if self._proc.returncode not in (0, None):
-            err = ""
+            if self._proc.stdin:
+                try:
+                    self._proc.stdin.close()
+                except OSError as exc:
+                    stdin_error = exc
             try:
-                if self._proc.stderr:
-                    err = self._proc.stderr.read().decode("utf-8", "replace")
-            except Exception:
-                pass
-            if err.strip():
-                raise RuntimeError(f"ffmpeg exited {self._proc.returncode}: {err.strip()[:400]}")
+                status = self._proc.wait(timeout=60)
+            except subprocess.TimeoutExpired as exc:
+                self._proc.kill()
+                self._proc.wait(timeout=5)
+                raise RuntimeError("ffmpeg did not finish encoding within 60 seconds") from exc
+            if status != 0:
+                detail = self._error_tail()
+                raise RuntimeError(f"ffmpeg exited {status}" + (f": {detail}" if detail else ""))
+            if stdin_error is not None:
+                raise RuntimeError("ffmpeg stdin could not be finalized") from stdin_error
+        finally:
+            self._stderr.close()
 
 
 class MultiSink:

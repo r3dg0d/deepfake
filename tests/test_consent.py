@@ -47,3 +47,30 @@ def test_flag_and_env_preaccept(monkeypatch):
 def test_env(monkeypatch):
     monkeypatch.setenv("DEEPFAKE_CONSENT_ACK", "1")
     require_consent()
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        "{",
+        "null",
+        "[]",
+        '{"version": null}',
+        '{"version": "1"}',
+        '{"version": true}',
+        '{"version": 1.5}',
+        '{"version": 0}',
+    ],
+)
+def test_invalid_or_stale_persisted_ack_blocks(stored, monkeypatch):
+    from deepfake.paths import config_home
+
+    path = config_home() / "consent.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(stored, encoding="utf-8")
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+
+    assert not is_acknowledged()
+    with pytest.raises(SystemExit) as exc:
+        require_consent()
+    assert exc.value.code == 2
